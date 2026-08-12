@@ -1,0 +1,928 @@
+// =========================================================
+//  ANIME RUSH OBBY — FULL COMBINED GAME SCRIPT (PART 1)
+//  Includes:
+//  - Game Setup
+//  - Player Setup
+//  - Movement
+//  - Boss System
+//  - Anime Powers
+//  - Weapons + Damage
+// =========================================================
+
+
+// ---------------------------------------------------------
+//  GAME CONFIG
+// ---------------------------------------------------------
+const config = {
+    type: Phaser.AUTO,
+    width: 1280,
+    height: 720,
+    physics: {
+        default: 'arcade',
+        arcade: { gravity: { y: 900 }, debug: false }
+    },
+    scene: [MainScene]
+};
+
+
+// ---------------------------------------------------------
+//  MAIN SCENE
+// ---------------------------------------------------------
+class MainScene extends Phaser.Scene {
+    constructor() {
+        super('MainScene');
+    }
+
+    preload() {
+        // Player
+        this.load.image('player', 'assets/player.png');
+
+        // Platforms
+        this.load.image('platform', 'assets/platform.png');
+
+        // Coins
+        this.load.image('coin', 'assets/coin.png');
+
+        // Bosses
+        this.load.image('boss_gumball', 'assets/bosses/gumball.png');
+        this.load.image('boss_darwin', 'assets/bosses/darwin.png');
+        this.load.image('boss_finn', 'assets/bosses/finn.png');
+        this.load.image('boss_jake', 'assets/bosses/jake.png');
+        this.load.image('boss_mordecai', 'assets/bosses/mordecai.png');
+        this.load.image('boss_rigby', 'assets/bosses/rigby.png');
+        this.load.image('boss_spongebob', 'assets/bosses/spongebob.png');
+        this.load.image('boss_patrick', 'assets/bosses/patrick.png');
+        this.load.image('boss_bugs', 'assets/bosses/bugs.png');
+        this.load.image('boss_daffy', 'assets/bosses/daffy.png');
+
+        // Projectiles + Hitboxes
+        this.load.image('kiBlast', 'assets/powers/kiblast.png');
+        this.load.image('hitbox', 'assets/powers/hitbox.png');
+        this.load.image('projectile', 'assets/weapons/projectile.png');
+    }
+
+    create() {
+
+        // -----------------------------------------------------
+        //  PLAYER SETUP
+        // -----------------------------------------------------
+        this.player = this.physics.add.sprite(100, 100, 'player');
+        this.player.setCollideWorldBounds(true);
+
+        this.player.lives = 5;
+        this.player.coins = parseInt(localStorage.getItem("coins") || "0");
+
+        this.player.currentWeapon = null;
+        this.player.unlockedWeapons = [];
+        this.player.unlockedPowers = [];
+        this.player.unlockedAuras = [];
+        this.player.unlockedPets = [];
+
+        this.player.damageBoost = 0;
+        this.player.speedBoost = 0;
+
+
+        // -----------------------------------------------------
+        //  PLATFORM SETUP
+        // -----------------------------------------------------
+        this.platforms = this.physics.add.staticGroup();
+        this.platforms.create(400, 600, 'platform');
+        this.platforms.create(800, 450, 'platform');
+
+        this.physics.add.collider(this.player, this.platforms);
+
+
+        // -----------------------------------------------------
+        //  CONTROLS
+        // -----------------------------------------------------
+        this.cursors = this.input.keyboard.createCursorKeys();
+        setupPowerControls(this);
+        setupWeaponControls(this);
+
+
+        // -----------------------------------------------------
+        //  BOSS SYSTEM
+        // -----------------------------------------------------
+        spawnBoss(this);
+        startBossRotation(this);
+
+
+        // -----------------------------------------------------
+        //  UI
+        // -----------------------------------------------------
+        createUI();
+        updateUI(this);
+
+
+        // -----------------------------------------------------
+        //  ROUNDS
+        // -----------------------------------------------------
+        startRounds(this);
+
+
+        // -----------------------------------------------------
+        //  CHARACTER CREATOR
+        // -----------------------------------------------------
+        loadCharacter();
+        applyCharacter(this);
+        createCharacterUI();
+
+
+        // -----------------------------------------------------
+        //  SHOP
+        // -----------------------------------------------------
+        createShopUI(this);
+    }
+
+    update() {
+        this.handleMovement();
+        updateBossAI(this);
+        updateUI(this);
+    }
+
+
+    // ---------------------------------------------------------
+    //  PLAYER MOVEMENT
+    // ---------------------------------------------------------
+    handleMovement() {
+        const speed = 200 + (this.player.speedBoost || 0);
+
+        if (this.cursors.left.isDown) {
+            this.player.setVelocityX(-speed);
+            this.player.flipX = true;
+        }
+        else if (this.cursors.right.isDown) {
+            this.player.setVelocityX(speed);
+            this.player.flipX = false;
+        }
+        else {
+            this.player.setVelocityX(0);
+        }
+
+        if (this.cursors.up.isDown && this.player.body.touching.down) {
+            this.player.setVelocityY(-500);
+        }
+    }
+}
+
+
+// ---------------------------------------------------------
+//  START GAME
+// ---------------------------------------------------------
+new Phaser.Game(config);
+
+
+
+// =========================================================
+//  BOSS SYSTEM (COMBINED)
+// =========================================================
+
+const BossList = [
+    { name: "Gumball", texture: "boss_gumball", speed: 120, damage: 1, health: 50 },
+    { name: "Darwin", texture: "boss_darwin", speed: 130, damage: 1, health: 45 },
+    { name: "Finn", texture: "boss_finn", speed: 140, damage: 1, health: 60 },
+    { name: "Jake", texture: "boss_jake", speed: 150, damage: 1, health: 55 },
+    { name: "Mordecai", texture: "boss_mordecai", speed: 160, damage: 2, health: 70 },
+    { name: "Rigby", texture: "boss_rigby", speed: 170, damage: 2, health: 65 },
+    { name: "SpongeBob", texture: "boss_spongebob", speed: 110, damage: 1, health: 40 },
+    { name: "Patrick", texture: "boss_patrick", speed: 115, damage: 1, health: 45 },
+    { name: "Bugs Bunny", texture: "boss_bugs", speed: 180, damage: 2, health: 75 },
+    { name: "Daffy Duck", texture: "boss_daffy", speed: 185, damage: 2, health: 80 }
+];
+
+
+function spawnBoss(scene) {
+    const bossData = Phaser.Utils.Array.GetRandom(BossList);
+
+    const boss = scene.physics.add.sprite(1000, 100, bossData.texture);
+    boss.setCollideWorldBounds(true);
+
+    boss.speed = bossData.speed;
+    boss.damage = bossData.damage;
+    boss.health = bossData.health;
+    boss.name = bossData.name;
+
+    scene.currentBoss = boss;
+
+    scene.physics.add.overlap(scene.player, boss, () => {
+        scene.player.lives--;
+    });
+}
+
+
+function updateBossAI(scene) {
+    const boss = scene.currentBoss;
+    if (!boss) return;
+
+    scene.physics.moveToObject(boss, scene.player, boss.speed);
+}
+
+
+function startBossRotation(scene) {
+    scene.time.addEvent({
+        delay: 60000,
+        loop: true,
+        callback: () => {
+            if (scene.currentBoss) scene.currentBoss.destroy();
+            spawnBoss(scene);
+        }
+    });
+}
+
+
+function damageBoss(scene, amount) {
+    const boss = scene.currentBoss;
+    if (!boss) return;
+
+    boss.health -= amount;
+
+    if (boss.health <= 0) {
+        scene.player.coins += 150;
+        boss.destroy();
+        spawnBoss(scene);
+    }
+}
+
+
+
+// =========================================================
+//  ANIME POWERS (COMBINED)
+// =========================================================
+
+const AnimePowers = {
+    dash: { key: 'SHIFT', cooldown: 1500, speedBoost: 600 },
+    doubleJump: { key: 'SPACE', cooldown: 800, jumpBoost: -550 },
+    kiBlast: { key: 'Q', cooldown: 2000, damage: 10 },
+    firePunch: { key: 'F', cooldown: 1200, damage: 15 },
+    shadowStep: { key: 'E', cooldown: 3000, distance: 200 },
+    auraMode: { key: 'R', cooldown: 5000, duration: 3000, speedBoost: 200, damageBoost: 5 }
+};
+
+const PowerCooldowns = {};
+
+function canUsePower(name) {
+    return Date.now() > (PowerCooldowns[name] || 0);
+}
+
+function setCooldown(name, cd) {
+    PowerCooldowns[name] = Date.now() + cd;
+}
+
+
+// ---------------------------------------------------------
+//  DASH
+// ---------------------------------------------------------
+function useDash(scene) {
+    const p = AnimePowers.dash;
+    if (!canUsePower('dash')) return;
+
+    scene.player.setVelocityX(scene.player.flipX ? -p.speedBoost : p.speedBoost);
+    setCooldown('dash', p.cooldown);
+}
+
+
+// ---------------------------------------------------------
+//  DOUBLE JUMP
+// ---------------------------------------------------------
+function useDoubleJump(scene) {
+    const p = AnimePowers.doubleJump;
+    if (!canUsePower('doubleJump')) return;
+
+    scene.player.setVelocityY(p.jumpBoost);
+    setCooldown('doubleJump', p.cooldown);
+}
+
+
+// ---------------------------------------------------------
+//  KI BLAST
+// ---------------------------------------------------------
+function useKiBlast(scene) {
+    const p = AnimePowers.kiBlast;
+    if (!canUsePower('kiBlast')) return;
+
+    const blast = scene.physics.add.sprite(scene.player.x, scene.player.y - 20, 'kiBlast');
+    blast.setVelocityX(scene.player.flipX ? -300 : 300);
+
+    scene.physics.add.overlap(blast, scene.currentBoss, () => {
+        damageBoss(scene, p.damage);
+        blast.destroy();
+    });
+
+    setCooldown('kiBlast', p.cooldown);
+}
+
+
+// ---------------------------------------------------------
+//  FIRE PUNCH
+// ---------------------------------------------------------
+function useFirePunch(scene) {
+    const p = AnimePowers.firePunch;
+    if (!canUsePower('firePunch')) return;
+
+    const hitbox = scene.physics.add.sprite(
+        scene.player.x + (scene.player.flipX ? -40 : 40),
+        scene.player.y,
+        'hitbox'
+    );
+
+    scene.physics.add.overlap(hitbox, scene.currentBoss, () => {
+        damageBoss(scene, p.damage);
+        hitbox.destroy();
+    });
+
+    setTimeout(() => hitbox.destroy(), 150);
+    setCooldown('firePunch', p.cooldown);
+}
+
+
+// ---------------------------------------------------------
+//  SHADOW STEP
+// ---------------------------------------------------------
+function useShadowStep(scene) {
+    const p = AnimePowers.shadowStep;
+    if (!canUsePower('shadowStep')) return;
+
+    scene.player.x += (scene.player.flipX ? -1 : 1) * p.distance;
+    setCooldown('shadowStep', p.cooldown);
+}
+
+
+// ---------------------------------------------------------
+//  AURA MODE
+// ---------------------------------------------------------
+function useAuraMode(scene) {
+    const p = AnimePowers.auraMode;
+    if (!canUsePower('auraMode')) return;
+
+    scene.player.speedBoost = p.speedBoost;
+    scene.player.damageBoost = p.damageBoost;
+
+    scene.player.setTint(0xff0000);
+
+    setTimeout(() => {
+        scene.player.speedBoost = 0;
+        scene.player.damageBoost = 0;
+        scene.player.clearTint();
+    }, p.duration);
+
+    setCooldown('auraMode', p.cooldown);
+}
+
+
+// ---------------------------------------------------------
+//  POWER CONTROLS
+// ---------------------------------------------------------
+function setupPowerControls(scene) {
+    scene.input.keyboard.on('keydown', (event) => {
+        switch(event.code) {
+            case 'ShiftLeft': useDash(scene); break;
+            case 'Space': useDoubleJump(scene); break;
+            case 'KeyQ': useKiBlast(scene); break;
+            case 'KeyF': useFirePunch(scene); break;
+            case 'KeyE': useShadowStep(scene); break;
+            case 'KeyR': useAuraMode(scene); break;
+        }
+    });
+}
+
+
+
+// =========================================================
+//  WEAPONS + DAMAGE (COMBINED)
+// =========================================================
+
+const Weapons = {
+    katana: { name: "Katana", damage: 12, range: 40, cooldown: 600 },
+    magicStaff: { name: "Magic Staff", damage: 8, range: 200, cooldown: 1000, projectileSpeed: 300 },
+    energyBlaster: { name: "Energy Blaster", damage: 10, range: 250, cooldown: 900, projectileSpeed: 350 },
+    hammer: { name: "Hammer", damage: 20, range: 50, cooldown: 1500, knockback: 150 },
+    shield: { name: "Shield", damage: 0, range: 0, cooldown: 500, blockAmount: 0.5 },
+    lightningSpear: { name: "Lightning Spear", damage: 25, range: 300, cooldown: 2000, projectileSpeed: 500 }
+};
+
+const WeaponCooldowns = {};
+
+function canUseWeapon(name) {
+    return Date.now() > (WeaponCooldowns[name] || 0);
+}
+
+function setWeaponCooldown(name, cd) {
+    WeaponCooldowns[name] = Date.now() + cd;
+}
+
+
+// ---------------------------------------------------------
+//  EQUIP WEAPON
+// ---------------------------------------------------------
+function equipWeapon(scene, name) {
+    scene.player.currentWeapon = Weapons[name];
+}
+
+
+// ---------------------------------------------------------
+//  MELEE WEAPONS
+// ---------------------------------------------------------
+function useMeleeWeapon(scene) {
+    const w = scene.player.currentWeapon;
+    if (!w || !canUseWeapon(w.name)) return;
+
+    const hitbox = scene.physics.add.sprite(
+        scene.player.x + (scene.player.flipX ? -w.range : w.range),
+        scene.player.y,
+        'hitbox'
+    );
+
+    scene.physics.add.overlap(hitbox, scene.currentBoss, () => {
+        damageBoss(scene, w.damage + (scene.player.damageBoost || 0));
+        hitbox.destroy();
+    });
+
+    setTimeout(() => hitbox.destroy(), 150);
+    setWeaponCooldown(w.name, w.cooldown);
+}
+
+
+// ---------------------------------------------------------
+//  PROJECTILE WEAPONS
+// ---------------------------------------------------------
+function useProjectileWeapon(scene) {
+    const w = scene.player.currentWeapon;
+    if (!w || !canUseWeapon(w.name)) return;
+
+    const projectile = scene.physics.add.sprite(
+        scene.player.x,
+        scene.player.y - 20,
+        'projectile'
+    );
+
+    projectile.setVelocityX(scene.player.flipX ? -w.projectileSpeed : w.projectileSpeed);
+
+    scene.physics.add.overlap(projectile, scene.currentBoss, () => {
+        damageBoss(scene, w.damage + (scene.player.damageBoost || 0));
+        projectile.destroy();
+    });
+
+    setWeaponCooldown(w.name, w.cooldown);
+}
+
+
+// ---------------------------------------------------------
+//  SHIELD BLOCK
+// ---------------------------------------------------------
+function useShield(scene) {
+    const w = scene.player.currentWeapon;
+    if (!w || w.name !== "Shield") return;
+
+    scene.player.isBlocking = true;
+
+    setTimeout(() => {
+        scene.player.isBlocking = false;
+    }, w.cooldown);
+}
+
+
+// ---------------------------------------------------------
+//  WEAPON CONTROLS
+// ---------------------------------------------------------
+function setupWeaponControls(scene) {
+    scene.input.keyboard.on('keydown', (event) => {
+        const w = scene.player.currentWeapon;
+        if (!w) return;
+
+        switch(event.code) {
+            case 'KeyX':
+                if (w.range <= 60) useMeleeWeapon(scene);
+                break;
+
+            case 'KeyC':
+                if (w.range > 60) useProjectileWeapon(scene);
+                break;
+
+            case 'KeyV':
+                if (w.name === "Shield") useShield(scene);
+                break;
+        }
+    });
+    
+    // =========================================================
+//  COINS + SHOP SYSTEM (COMBINED)
+// =========================================================
+
+function loadCoins() {
+    return parseInt(localStorage.getItem("coins") || "0");
+}
+
+function saveCoins(amount) {
+    localStorage.setItem("coins", amount);
+}
+
+function addCoins(scene, amount) {
+    scene.player.coins += amount;
+    saveCoins(scene.player.coins);
+}
+
+function spawnCoin(scene, x, y) {
+    const coin = scene.physics.add.sprite(x, y, 'coin');
+
+    scene.physics.add.overlap(scene.player, coin, () => {
+        addCoins(scene, 5);
+        coin.destroy();
+    });
+}
+
+const ShopItems = {
+    katana: { type: "weapon", price: 100 },
+    magicStaff: { type: "weapon", price: 150 },
+    energyBlaster: { type: "weapon", price: 200 },
+    hammer: { type: "weapon", price: 250 },
+    lightningSpear: { type: "weapon", price: 300 },
+
+    dash: { type: "power", price: 120 },
+    doubleJump: { type: "power", price: 150 },
+    kiBlast: { type: "power", price: 200 },
+    firePunch: { type: "power", price: 250 },
+    shadowStep: { type: "power", price: 300 },
+    auraMode: { type: "power", price: 350 },
+
+    redAura: { type: "aura", price: 100 },
+    blueAura: { type: "aura", price: 100 },
+    goldAura: { type: "aura", price: 200 },
+
+    bunnyPet: { type: "pet", price: 250 },
+    foxPet: { type: "pet", price: 300 },
+    dragonPet: { type: "pet", price: 500 }
+};
+
+function buyItem(scene, itemName) {
+    const item = ShopItems[itemName];
+    if (!item) return;
+
+    if (scene.player.coins < item.price) {
+        console.log("Not enough coins");
+        return;
+    }
+
+    scene.player.coins -= item.price;
+    saveCoins(scene.player.coins);
+
+    unlockItem(scene, itemName);
+}
+
+function unlockItem(scene, itemName) {
+    const item = ShopItems[itemName];
+
+    switch(item.type) {
+        case "weapon":
+            scene.player.unlockedWeapons.push(itemName);
+            break;
+
+        case "power":
+            scene.player.unlockedPowers.push(itemName);
+            break;
+
+        case "aura":
+            scene.player.unlockedAuras.push(itemName);
+            break;
+
+        case "pet":
+            scene.player.unlockedPets.push(itemName);
+            break;
+    }
+}
+
+function createShopUI(scene) {
+    const shopDiv = document.createElement("div");
+    shopDiv.className = "menu";
+    shopDiv.style.top = "20px";
+    shopDiv.style.left = "20px";
+    shopDiv.style.width = "300px";
+
+    shopDiv.innerHTML = `
+        <h2>Shop</h2>
+        <p>Coins: <span id="coinDisplay">${scene.player.coins}</span></p>
+
+        <button onclick="window.buy('katana')">Buy Katana (100)</button><br>
+        <button onclick="window.buy('magicStaff')">Buy Magic Staff (150)</button><br>
+        <button onclick="window.buy('energyBlaster')">Buy Energy Blaster (200)</button><br>
+        <button onclick="window.buy('hammer')">Buy Hammer (250)</button><br>
+        <button onclick="window.buy('lightningSpear')">Buy Lightning Spear (300)</button><br>
+
+        <hr>
+
+        <button onclick="window.buy('dash')">Buy Dash (120)</button><br>
+        <button onclick="window.buy('doubleJump')">Buy Double Jump (150)</button><br>
+        <button onclick="window.buy('kiBlast')">Buy Ki Blast (200)</button><br>
+        <button onclick="window.buy('firePunch')">Buy Fire Punch (250)</button><br>
+        <button onclick="window.buy('shadowStep')">Buy Shadow Step (300)</button><br>
+        <button onclick="window.buy('auraMode')">Buy Aura Mode (350)</button><br>
+    `;
+
+    document.body.appendChild(shopDiv);
+
+    window.buy = (itemName) => {
+        buyItem(scene, itemName);
+        document.getElementById("coinDisplay").innerText = scene.player.coins;
+    };
+}
+
+
+// =========================================================
+//  CHARACTER CREATOR (COMBINED)
+// =========================================================
+
+const CharacterData = {
+    username: "",
+    hair: "default",
+    eyes: "default",
+    skin: "default",
+    outfit: "default",
+    aura: "none",
+    pet: "none"
+};
+
+function loadCharacter() {
+    const saved = JSON.parse(localStorage.getItem("characterData"));
+    if (saved) Object.assign(CharacterData, saved);
+}
+
+function saveCharacter() {
+    localStorage.setItem("characterData", JSON.stringify(CharacterData));
+}
+
+function applyCharacter(scene) {
+    if (CharacterData.aura === "red") scene.player.setTint(0xff4444);
+    if (CharacterData.aura === "blue") scene.player.setTint(0x4444ff);
+    if (CharacterData.aura === "gold") scene.player.setTint(0xffdd44);
+
+    if (CharacterData.pet !== "none") {
+        const pet = scene.physics.add.sprite(scene.player.x - 50, scene.player.y, 'pet');
+        scene.physics.add.overlap(scene.player, pet, () => {
+            pet.x = scene.player.x - 50;
+            pet.y = scene.player.y;
+        });
+    }
+}
+
+function createCharacterUI() {
+    const ui = document.createElement("div");
+    ui.className = "menu";
+    ui.style.top = "20px";
+    ui.style.right = "20px";
+    ui.style.width = "300px";
+
+    ui.innerHTML = `
+        <h2>Create Character</h2>
+
+        <label>Username:</label><br>
+        <input id="usernameInput" type="text"><br><br>
+
+        <label>Aura:</label><br>
+        <button onclick="setAura('red')">Red</button>
+        <button onclick="setAura('blue')">Blue</button>
+        <button onclick="setAura('gold')">Gold</button><br><br>
+
+        <label>Pet:</label><br>
+        <button onclick="setPet('bunny')">Bunny</button>
+        <button onclick="setPet('fox')">Fox</button>
+        <button onclick="setPet('dragon')">Dragon</button><br><br>
+
+        <button onclick="saveCharacter()">Save Character</button>
+    `;
+
+    document.body.appendChild(ui);
+
+    window.setAura = (aura) => CharacterData.aura = aura;
+    window.setPet = (pet) => CharacterData.pet = pet;
+}
+
+
+// =========================================================
+//  ROUNDS SYSTEM (COMBINED)
+// =========================================================
+
+const Rounds = [
+    {
+        name: "Forest Run",
+        platforms: [
+            { x: 300, y: 600 },
+            { x: 600, y: 550 },
+            { x: 900, y: 500 }
+        ],
+        safeZone: { x: 1200, y: 450 }
+    },
+
+    {
+        name: "Crystal Cavern",
+        platforms: [
+            { x: 200, y: 600 },
+            { x: 500, y: 550 },
+            { x: 800, y: 500 },
+            { x: 1100, y: 450 }
+        ],
+        safeZone: { x: 1300, y: 400 }
+    },
+
+    {
+        name: "Sky Islands",
+        platforms: [
+            { x: 250, y: 650 },
+            { x: 550, y: 600 },
+            { x: 850, y: 550 },
+            { x: 1150, y: 500 }
+        ],
+        safeZone: { x: 1400, y: 450 }
+    },
+
+    {
+        name: "Neon City",
+        platforms: [
+            { x: 300, y: 620 },
+            { x: 650, y: 580 },
+            { x: 1000, y: 540 },
+            { x: 1350, y: 500 }
+        ],
+        safeZone: { x: 1500, y: 450 }
+    },
+
+    {
+        name: "Volcano Escape",
+        platforms: [
+            { x: 350, y: 650 },
+            { x: 700, y: 600 },
+            { x: 1050, y: 550 },
+            { x: 1400, y: 500 }
+        ],
+        safeZone: { x: 1600, y: 450 }
+    }
+];
+
+function loadRound(scene, index) {
+    const round = Rounds[index];
+
+    if (scene.platforms) scene.platforms.clear(true, true);
+
+    scene.platforms = scene.physics.add.staticGroup();
+
+    round.platforms.forEach(p => {
+        scene.platforms.create(p.x, p.y, 'platform');
+    });
+
+    scene.physics.add.collider(scene.player, scene.platforms);
+}
+
+function createSafeZone(scene, index) {
+    const round = Rounds[index];
+
+    const safe = scene.physics.add.staticSprite(
+        round.safeZone.x,
+        round.safeZone.y,
+        'platform'
+    );
+
+    safe.setTint(0x00ff00);
+
+    scene.physics.add.overlap(scene.player, safe, () => {
+        console.log("Player entered safe zone");
+    });
+}
+
+function createCheckpoint(scene, x, y) {
+    const checkpoint = scene.physics.add.staticSprite(x, y, 'platform');
+    checkpoint.setTint(0xffff00);
+
+    scene.physics.add.overlap(scene.player, checkpoint, () => {
+        scene.player.spawnPoint = { x, y };
+        addCoins(scene, 10);
+    });
+}
+
+function startRounds(scene) {
+    scene.currentRound = 0;
+
+    loadRound(scene, 0);
+    createSafeZone(scene, 0);
+    createCheckpoint(scene, 1200, 450);
+
+    scene.time.addEvent({
+        delay: 30000,
+        loop: true,
+        callback: () => {
+            scene.currentRound++;
+
+            if (scene.currentRound >= Rounds.length) {
+                scene.currentRound = 0;
+            }
+
+            loadRound(scene, scene.currentRound);
+            createSafeZone(scene, scene.currentRound);
+            createCheckpoint(scene, Rounds[scene.currentRound].safeZone.x, Rounds[scene.currentRound].safeZone.y);
+        }
+    });
+}
+
+
+// =========================================================
+//  UI SYSTEM (COMBINED)
+// =========================================================
+
+function createUI() {
+    const ui = document.createElement("div");
+    ui.id = "ui";
+    document.body.appendChild(ui);
+}
+
+function updateLives(scene) {
+    let el = document.getElementById("livesDisplay");
+    if (!el) {
+        el = document.createElement("div");
+        el.id = "livesDisplay";
+        el.className = "menu";
+        el.style.top = "10px";
+        el.style.left = "10px";
+        document.getElementById("ui").appendChild(el);
+    }
+    el.innerHTML = `Lives: ${scene.player.lives}`;
+}
+
+function updateCoins(scene) {
+    let el = document.getElementById("coinsDisplay");
+    if (!el) {
+        el = document.createElement("div");
+        el.id = "coinsDisplay";
+        el.className = "menu";
+        el.style.top = "60px";
+        el.style.left = "10px";
+        document.getElementById("ui").appendChild(el);
+    }
+    el.innerHTML = `Coins: ${scene.player.coins}`;
+}
+
+function updateWeapon(scene) {
+    let el = document.getElementById("weaponDisplay");
+    if (!el) {
+        el = document.createElement("div");
+        el.id = "weaponDisplay";
+        el.className = "menu";
+        el.style.top = "110px";
+        el.style.left = "10px";
+        document.getElementById("ui").appendChild(el);
+    }
+
+    const w = scene.player.currentWeapon;
+    el.innerHTML = `Weapon: ${w ? w.name : "None"}`;
+}
+
+function updatePower(scene) {
+    let el = document.getElementById("powerDisplay");
+    if (!el) {
+        el = document.createElement("div");
+        el.id = "powerDisplay";
+        el.className = "menu";
+        el.style.top = "160px";
+        el.style.left = "10px";
+        document.getElementById("ui").appendChild(el);
+    }
+
+    el.innerHTML = `Power Ready`;
+}
+
+function updateBossName(scene) {
+    let el = document.getElementById("bossDisplay");
+    if (!el) {
+        el = document.createElement("div");
+        el.id = "bossDisplay";
+        el.className = "menu";
+        el.style.top = "10px";
+        el.style.right = "10px";
+        document.getElementById("ui").appendChild(el);
+    }
+
+    const boss = scene.currentBoss;
+    el.innerHTML = `Boss: ${boss ? boss.name : "None"}`;
+}
+
+function updateRoundName(scene) {
+    let el = document.getElementById("roundDisplay");
+    if (!el) {
+        el = document.createElement("div");
+        el.id = "roundDisplay";
+        el.className = "menu";
+        el.style.top = "60px";
+        el.style.right = "10px";
+        document.getElementById("ui").appendChild(el);
+    }
+
+    const round = Rounds[scene.currentRound];
+    el.innerHTML = `Round: ${round.name}`;
+}
+
+function updateUI(scene) {
+    updateLives(scene);
+    updateCoins(scene);
+    updateWeapon(scene);
+    updatePower(scene);
+    updateBossName(scene);
+    updateRoundName(scene);
+}
+
+}
